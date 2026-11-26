@@ -1,8 +1,10 @@
 from django.db import transaction
 from django.utils import timezone
-from realtime.utils import emit_to_project
 from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
+
+from project.models import Project
+from realtime.utils import emit_to_project
 from services.audit import create_audit_log
 from services.workflow import validate_status, validate_subtask_done
 from task.models import Label, Task, WorkflowStatus
@@ -11,12 +13,14 @@ from workspace.models import WorkspaceMember
 
 
 def get_task_or_404(task_id, for_update=False):
-    qs = Task.objects.select_related("status", "project__workflow").select_for_update(of=('self',)) if for_update else Task.objects
+    if for_update:
+        qs = Task.objects.select_for_update()
+    else:
+        qs = Task.objects.select_related("status", "project__workflow")
     task = qs.filter(id=task_id).first()
     if not task:
-        raise NotFound('Task not found')
+        raise NotFound("Task not found")
     return task
-
 
 def format_member(member):
     if member is None:
@@ -31,10 +35,15 @@ def format_member(member):
 @transaction.atomic
 def create_task(validated_data, request):
     member = WorkspaceMember.objects.filter(user=request.user, workspace=validated_data['project'].workspace)
+    project = validated_data['project']
+    # def_status = WorkflowStatus.objects.filter(workflow=project.workflow.id, is_initial=True).first()
+    initial_status = project.workflow.statuses.get(is_initial=True)
+
     if not member.exists():
         raise ValidationError("You can't create task on other workspace project", code=status.HTTP_400_BAD_REQUEST)
 
-    task = Task.objects.create(reporter=member.first(), **validated_data)
+    task = Task.objects.create(reporter=member.first(), status=initial_status, **validated_data)
+
     if not (task.project.workspace.members.filter(user=request.user,
                                                   role=WorkspaceMember.Role.MANAGER).exists() or task.project.team.team_lead == request.user):
         raise ValidationError('You don`t have permissions for this action')
@@ -56,7 +65,7 @@ def create_task(validated_data, request):
 def change_assignee(task_id, new_assignee, changed_by: None):
     task = get_task_or_404(task_id, for_update=True)
     member = WorkspaceMember.objects.filter(id=new_assignee, team=task.project.team).first()
-    actor=WorkspaceMember.objects.filter(id=changed_by).first()
+    actor = WorkspaceMember.objects.filter(user_id=changed_by, workspace=task.project.workspace).first()
     if not member:
         raise ValidationError('assignee  is  not member')
 
@@ -85,11 +94,11 @@ def change_assignee(task_id, new_assignee, changed_by: None):
 
 
 @transaction.atomic
-def change_priority(task_id, priority,user_id):
+def change_priority(task_id, priority, user_id):
     task = get_task_or_404(task_id, for_update=True)
     old_priority = task.priority
     new_priority = priority
-    actor=WorkspaceMember.objects.filter(id=user_id).first()
+    actor = WorkspaceMember.objects.filter(user_id=user_id).first()
 
     create_audit_log(
         actor=actor,
@@ -104,13 +113,12 @@ def change_priority(task_id, priority,user_id):
 
 
 @transaction.atomic
-def change_deadline(task_id, deadline,user_id):
+def change_deadline(task_id, deadline, user_id):
     task = get_task_or_404(task_id, for_update=True)
     old_deadline = task.deadline
     new_deadline = deadline
     task.deadline = deadline
-    actor=WorkspaceMember.objects.filter(id=user_id).first()
-
+    actor = WorkspaceMember.objects.filter(user_id=user_id).first()
 
     create_audit_log(
         actor=actor,
@@ -125,16 +133,15 @@ def change_deadline(task_id, deadline,user_id):
 
 
 @transaction.atomic
-def change_status(task_id, status, user_id):
+def change_status(task_id, new_status, user_id):
     task = get_task_or_404(task_id, for_update=True)
     project = task.project
     old_status = task.status
-    new_status = status
-    is_archived=new_status == WorkflowStatus.Category.ARCHIVED
-    actor=WorkspaceMember.objects.filter(id=user_id,workspace=project.workspace).first()
+    is_archived = new_status == WorkflowStatus.Category.ARCHIVED
+    actor = WorkspaceMember.objects.filter(user_id=user_id.id, workspace=project.workspace).first()
 
-    validate_status(current_status=old_status, new_status=new_status,project=project)
-    if not (task.deadline and task.assignee.id):
+    validate_status(current_status=old_status, new_status=new_status, project=project)
+    if not (task.deadline and task.assignee_id):
         raise ValidationError("Deadline va Assignee majburiy maydonlar")
     if new_status.category == WorkflowStatus.Category.DONE:
         validate_subtask_done(task=task)
@@ -152,8 +159,8 @@ def change_status(task_id, status, user_id):
         actor=actor,
         action=action,
         model=task,
-        old_value={"status": old_status},
-        new_value={"status": new_status},
+        old_value={"status": old_status.name},
+        new_value={"status": new_status.name},
     )
 
     # rollback bo'lsa notification yuborilmasligi uchun
@@ -161,31 +168,39 @@ def change_status(task_id, status, user_id):
     if project:
         emit_to_project(project.id, "task:status_changed", {
             "task_id": task.id,
-            "old_status": old_status,
-            "new_status": new_status,
+            "old_status": old_status.id,
+            "new_status": new_status.id,
             "changed_by": actor.user_id if actor else None,
         })
     return task
 
 
 @transaction.atomic
-def delete_task(task_id,user_id):
+def delete_task(task_id, user_id):
     task = get_task_or_404(task_id, for_update=True)
     old_status = task.status
-    new_status = WorkflowStatus.Category.ARCHIVED
+    project = task.project
     action = 'TASK ARCHIVED'
-    actor=WorkspaceMember.objects.filter(id=user_id,workspace=task.project.workspace).first()
-    if old_status == WorkflowStatus.Category.ARCHIVED:
+    actor = WorkspaceMember.objects.filter(user_id=user_id, workspace=project.workspace).first()
+
+    archived = WorkflowStatus.objects.filter(
+        workflow=project.workflow, category=WorkflowStatus.Category.ARCHIVED
+    ).first()
+    if not archived:
+        raise ValidationError("Workflow'da ARCHIVED status yo'q")
+
+    if old_status.category == WorkflowStatus.Category.ARCHIVED:
         raise ValidationError('Task already archived !', code=status.HTTP_400_BAD_REQUEST)
+
     create_audit_log(
         actor=actor,
         action=action,
         model=task,
-        old_value={"status": old_status},
-        new_value={"status": new_status},
+        old_value={"status": old_status.name},
+        new_value={"status": archived.name},
     )
-    task.status = new_status
-    task.save(update_fields=['status', 'completed_at'])
+    task.status = archived
+    task.save(update_fields=['status'])
     return task
 
 
@@ -199,6 +214,7 @@ def attach_label(validated_data):
     task.label.add(label)
 
     return task
+
 
 @transaction.atomic
 def create_label(validated_data):

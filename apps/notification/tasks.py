@@ -15,7 +15,7 @@ from_email= os.getenv('EMAIL_HOST_USER')
 @shared_task
 def notify_upcoming_deadlines():
     tomorrow = date.today() + timedelta(days=1)
-    task_ids = list(Task.objects.filter(deadline__date=tomorrow, status__in=['TODO', 'IN_PROGRESS'],
+    task_ids = list(Task.objects.filter(deadline__date=tomorrow, status__category__in=['TODO', 'IN_PROGRESS'],
                                         assignee__isnull=False, assignee__user__email__gt='').values_list('id',
                                                                                                           flat=True))
     subject = "Deadline yaqinlashmoqda"
@@ -31,7 +31,7 @@ def notify_upcoming_deadlines():
 @shared_task
 def mark_as_overdue():
     now=timezone.now()
-    task_ids=list(Task.objects.filter(deadline__lt=now,is_overdue=False,status__in=['IN_PROGRESS','TODO']).values_list('id',flat=True))
+    task_ids=list(Task.objects.filter(deadline__lt=now,is_overdue=False,status__category__in=['IN_PROGRESS','TODO']).values_list('id',flat=True))
     subject = "Deadline tugadi"
     message = f' taskining deadline muddati tugadi .'
     type=Notification.NotificationType.TASK_OVERDUE

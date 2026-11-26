@@ -1,4 +1,5 @@
 from drf_spectacular.utils import extend_schema
+from rest_framework.exceptions import ValidationError
 from rest_framework.generics import (
     ListAPIView,
     ListCreateAPIView,
@@ -56,7 +57,7 @@ class WorkspaceRetrieveLISTApiView(ListAPIView):
         workspace = Workspace.objects.filter(owner=self.request.user).all()
         if workspace:
             return workspace
-        return Response(data='sizda wspace yoq')
+        raise ValidationError("sizda workspace mavjud emas ")
 
 
 # Bo'ldi v

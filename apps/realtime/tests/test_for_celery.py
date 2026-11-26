@@ -33,13 +33,13 @@ def test_status_task_uses_status_changed_type(task):
 def test_status_task_message_contains_status(task):
     """Xabarda joriy status ko'rsatiladi."""
     send_status_notification_task.delay(task.id)
-    assert task.status in mail.outbox[0].body
+    assert task.status.name in mail.outbox[0].body  # yangi
 
 
-
-def make_overdue(task, status="TODO"):
+def make_overdue(task, category="TODO"):
     Task.objects.filter(pk=task.pk).update(
-        deadline=timezone.now() - timedelta(hours=1), status=status
+        deadline=timezone.now() - timedelta(hours=1),
+        status=task.project.workflow.statuses.get(category=category),
     )
 
 
@@ -51,7 +51,6 @@ def test_overdue_task_is_marked(mock_reminders, task):
 
     task.refresh_from_db()
     assert task.is_overdue is True
-    assert task.is_overdue is not None
     mock_reminders.delay.assert_called_once()
     args, kwargs = mock_reminders.delay.call_args
 
@@ -60,8 +59,7 @@ def test_overdue_task_is_marked(mock_reminders, task):
 
 @patch("notification.tasks.send_task_reminders")
 def test_done_task_is_not_marked(mock_reminders, task):
-    make_overdue(task, status="DONE")
-
+    make_overdue(task, "DONE")
     mark_as_overdue()
 
     task.refresh_from_db()

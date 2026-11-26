@@ -1,9 +1,11 @@
 # permissions.py
-from comment.models import Comments
+
 from django.shortcuts import get_object_or_404
-from project.models import Project
 from rest_framework.permissions import SAFE_METHODS, BasePermission
-from task.models import Task
+
+from comment.models import Comments
+from project.models import Project
+from task.models import Task, WorkflowStatus, Workflow
 from team.models import Team
 from workspace.models import Workspace, WorkspaceMember
 
@@ -192,8 +194,9 @@ class IsTeamLeadOrEmployee(BasePermission):
         elif request.method == "POST" or request.method == "PATCH" or request.method == "PUT":
             if task.project.team.team_lead == request.user:
                 return True
-            workspace=task.project.workspace
-            if WorkspaceMember.objects.filter(user=request.user,workspace=workspace,role=WorkspaceMember.Role.MANAGER).exists():
+            workspace = task.project.workspace
+            if WorkspaceMember.objects.filter(user=request.user, workspace=workspace,
+                                              role=WorkspaceMember.Role.MANAGER).exists():
                 return True
 
             if task.assignee == WorkspaceMember.objects.filter(user=request.user, role=WorkspaceMember.Role.EMPLOYEE,
@@ -217,7 +220,9 @@ class IsTeamLeadOrManagerForDeleteTask(BasePermission):
 class IsProjectWorkspaceMember(BasePermission):
     def has_permission(self, request, view):
         project = get_object_or_404(Project, id=view.kwargs.get('pk'))
-        if project.team.members.filter(user=request.user).exists() or project.member.user == request.user:
+        if project.team.members.filter(user=request.user).exists():
+            return True
+        if project.member and project.member.user == request.user:
             return True
         return request.user.is_staff
 
@@ -272,6 +277,22 @@ class IsMemberForComment(BasePermission):
                                                         WorkspaceMember.Role.ADMIN],
                                               workspace=comment.task.project.workspace).exists():
                 return True
+        return False
+
+
+class IsOwnerOrAdmin(BasePermission):
+    def has_permission(self, request, view):
+        status = WorkflowStatus.objects.filter(id=view.kwargs.get("pk")).first()
+        workflow = Workflow.objects.filter(id=status.workflow_id).first()
+
+        member = WorkspaceMember.objects.filter(user=request.user, workspace=workflow.project.workspace).first()
+
+        if member:
+            if request.method == 'GET':
+                    return True
+            if member.role in [WorkspaceMember.Role.WORKSPACE_OWNER, WorkspaceMember.Role.ADMIN]:
+                return True
+            return False
         return False
 
 

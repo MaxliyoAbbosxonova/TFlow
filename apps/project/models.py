@@ -9,7 +9,6 @@ from django.db.models import (
 )
 from django.db.models.fields import CharField
 
-from team.models import Team
 from workspace.models import WorkspaceMember
 
 
@@ -23,11 +22,11 @@ class Project(Model):
         ARCHIVED = 'ARCHIVED', 'archived'
 
     title = CharField(max_length=100, default="Name")
-    team = ForeignKey(Team, related_name='projects', on_delete=RESTRICT, null=True, blank=True)
+    team = ForeignKey('team.Team', related_name='projects', on_delete=RESTRICT, null=True, blank=True)
     workspace = ForeignKey('workspace.Workspace', related_name="projects", on_delete=CASCADE)
     member = ForeignKey(WorkspaceMember, related_name='projects', on_delete=RESTRICT, null=True)
     status = CharField(max_length=15, choices=Status.choices, default=Status.PLANNED)
-    description = TextField(max_length=320, null=True,blank=True)
+    description = TextField(max_length=320, null=True, blank=True)
     start_date = DateTimeField(auto_now_add=True)
     deadline = DateTimeField(null=True, blank=True)
 

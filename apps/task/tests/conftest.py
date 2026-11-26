@@ -8,5 +8,5 @@ def task1(db, project, member):
         project=project,
         assignee=member,
         reporter=member,
-
+        status=project.workflow.statuses.get(category='TODO')
     )

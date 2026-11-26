@@ -8,15 +8,17 @@ from django.db.models import (
     ManyToManyField,
     Model,
     TextChoices,
-    TextField, IntegerField, PositiveSmallIntegerField, BooleanField, OneToOneField, PROTECT,
+    TextField, PositiveSmallIntegerField, BooleanField, OneToOneField, PROTECT,
 )
 from django.db.models.constraints import UniqueConstraint
 from django.db.models.fields import CharField
 from mptt.fields import TreeForeignKey
 from mptt.models import MPTTModel
+
 from project.models import Project
 from shared.models import FileUpload
 from workspace.models import Workspace, WorkspaceMember
+
 
 # Create your models here.
 
@@ -30,19 +32,18 @@ class Label(Model):
         return self.name
 
 
-
 # Create your models here.
 class Workflow(Model):
-    project = OneToOneField(Project, on_delete=CASCADE, related_name="workflow")
+    project = OneToOneField('project.Project', on_delete=CASCADE, related_name="workflow")
     name = CharField(max_length=100)
 
 
 class WorkflowStatus(Model):
-    class Category (TextChoices):
+    class Category(TextChoices):
         TODO = "TODO"
         IN_PROGRESS = "IN_PROGRESS"
         CODE_REVIEW = "CODE_REVIEW"
-        QA="QA"
+        QA = "QA"
         DONE = "DONE"
         ARCHIVED = "ARCHIVED"
 
@@ -50,29 +51,25 @@ class WorkflowStatus(Model):
     name = CharField(max_length=50)
     category = CharField(max_length=20, choices=Category.choices)
     order = PositiveSmallIntegerField(default=0)
-    is_initial = BooleanField(default=False)   # yengi vazifa shu statusda boshlanadi True demak eng birinchi status
+    is_initial = BooleanField(default=False)  # yengi vazifa shu statusda boshlanadi True demak eng birinchi status
 
     class Meta:
-        constraints =  [UniqueConstraint(fields=["workflow", "name"], name="uniq_status_name")]
+        constraints = [UniqueConstraint(fields=["workflow", "name"], name="uniq_status_name")]
 
-class WorkflowTransition (Model):
+    def __str__(self):
+        return self.name
+
+
+class WorkflowTransition(Model):
     workflow = ForeignKey(Workflow, on_delete=CASCADE, related_name="transitions")
-    from_status = ForeignKey(WorkflowStatus, on_delete=CASCADE, related_name="+")
-    to_status = ForeignKey(WorkflowStatus, on_delete=CASCADE, related_name="+")
+    from_status = ForeignKey(WorkflowStatus, on_delete=CASCADE, related_name="from_transitions")
+    to_status = ForeignKey(WorkflowStatus, on_delete=CASCADE, related_name="to_transitions")
 
     class Meta:
-        constraints =  [UniqueConstraint(fields=["from_status", "to_status"], name="uniq_transition")]
+        constraints = [UniqueConstraint(fields=["from_status", "to_status"], name="uniq_transition")]
 
 
 class Task(MPTTModel):
-    class Workflow(TextChoices):
-        TODO = 'TODO', 'todo'
-        IN_PROGRESS = 'IN_PROGRESS', 'in_progres'
-        CODE_REVIEW = 'CODE_REVIEW', 'code_review'
-        QA = 'QA', 'qa'
-        DONE = 'DONE', 'done'
-        ARCHIVED = 'ARCHIVED', 'archived'
-
     class Priority(TextChoices):
         LOW = 'LOW', 'low'
         MEDIUM = 'MEDIUM', 'medium'
@@ -86,7 +83,7 @@ class Task(MPTTModel):
     reporter = ForeignKey(WorkspaceMember, related_name='reported_task', on_delete=RESTRICT, null=True)
     priority = CharField(max_length=10, choices=Priority.choices, default=Priority.LOW)
     deadline = DateTimeField(null=True, blank=True)
-    status = ForeignKey("WorkflowStatus", on_delete=PROTECT, related_name="tasks")
+    status = ForeignKey("WorkflowStatus", on_delete=RESTRICT, related_name="tasks")
     file = ForeignKey(FileUpload, on_delete=SET_NULL, null=True, blank=True)
     project = ForeignKey(Project, on_delete=CASCADE, null=True, related_name='tasks')
     label = ManyToManyField(Label, related_name="tasks")

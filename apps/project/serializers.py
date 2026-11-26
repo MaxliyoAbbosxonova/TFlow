@@ -1,9 +1,13 @@
 from django.db.models import UniqueConstraint
+from django.shortcuts import get_object_or_404
 
 from project.models import Project
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.serializers import ModelSerializer
-from task.serializers import TaskModelSerializer
+
+from services.workflow import create_default_workflow
+from task.models import WorkflowStatus
+from task.serializers import TaskModelSerializer, WorkflowStatusModelSerializer
 from workspace.models import WorkspaceMember
 
 
@@ -35,6 +39,12 @@ class ProjectModelSerializer(ModelSerializer):
             raise PermissionDenied("Bu workspace'da project yarata olmaysiz.")
         return ws
 
+    def create(self,validated_data):
+        project=Project.objects.create(**validated_data)
+
+        create_default_workflow(project)
+        return project
+
 
 class ProjectsTasksModelSerializer(ModelSerializer):
     tasks = TaskModelSerializer(many=True)
@@ -56,3 +66,17 @@ class ProjectsForTeamsSerializer(ModelSerializer):
     class Meta:
         model = Project
         fields = ("id", 'title')
+
+
+class ProjectWorkFlowStatusSerializer(ModelSerializer):
+    class Meta:
+        model=WorkflowStatus
+        fields=("id", "name", "category", "order", "is_initial")
+
+    def validate(self,validated_data):
+        request=self.context.get('request')
+        project=get_object_or_404(Project,id=validated_data['pk'])
+        member=WorkspaceMember.objects.filter(user=request.user,workspace=project.workspace)
+        if not member:
+            raise ValidationError('Sizda bu project uchun ruxsat yo`q')
+        return validated_data

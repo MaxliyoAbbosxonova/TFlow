@@ -2,14 +2,16 @@ from datetime import timedelta
 
 import fakeredis
 import pytest
-from audit_log.models import AuditLog
-from comment.models import Comments
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
+
+from audit_log.models import AuditLog
+from comment.models import Comments
 from notification.models import Notification
 from project.models import Project
-from task.models import FileUpload, Label, Task
+from services.workflow import create_default_workflow
+from task.models import FileUpload, Label, Task, Workflow, WorkflowStatus
 from team.models import Team
 from users.models import Profile, Users
 from workspace.models import Workspace, WorkspaceInvitation, WorkspaceMember
@@ -90,6 +92,7 @@ def other_workspace_project(db, other_user, other_member):
         member=other_member,
         description="Testing",
     )
+    create_default_workflow(project)
     return project
 
 
@@ -144,16 +147,6 @@ def team(db, workspace, user):
     return Team.objects.create(name="Backend", workspace=workspace, team_lead=user)
 
 
-@pytest.fixture
-def project(db, workspace, team, member):
-    return Project.objects.create(
-        title="Project 1",
-        team=team,
-        workspace=workspace,
-        member=member,
-        description="Testing",
-    )
-
 
 @pytest.fixture
 def label(db, workspace):
@@ -168,18 +161,6 @@ def file_upload(db):
 
 
 @pytest.fixture
-def task(db, project, member):
-    return Task.objects.create(
-        title="Task 1",
-        description="Testing",
-        project=project,
-        assignee=member,
-        reporter=member,
-        priority=Task.Priority.HIGH,
-    )
-
-
-@pytest.fixture
 def subtask(db, task, project, member):
     return Task.objects.create(
         title="Subtask 1",
@@ -187,6 +168,7 @@ def subtask(db, task, project, member):
         project=project,
         assignee=member,
         reporter=member,
+        status=project.workflow.statuses.get(is_initial=True)
     )
 
 
@@ -246,6 +228,16 @@ def manager_client(api_client, workspace):
     u = Users.objects.create_user(email="mgr@example.com", phone="977777777", password="x")
     WorkspaceMember.objects.create(
         workspace=workspace, user=u, role=WorkspaceMember.Role.MANAGER
+    )
+    api_client.force_authenticate(user=u)
+    return api_client
+
+
+@pytest.fixture
+def admin_client(api_client, workspace):
+    u = Users.objects.create_user(email="mgrk@example.com", phone="977777778", password="x")
+    WorkspaceMember.objects.create(
+        workspace=workspace, user=u, role=WorkspaceMember.Role.ADMIN
     )
     api_client.force_authenticate(user=u)
     return api_client
@@ -313,3 +305,49 @@ def manager(db, workspace):
     m = WorkspaceMember.objects.create(
         workspace=workspace, user=u, role=WorkspaceMember.Role.MANAGER)
     return u, m
+
+
+@pytest.fixture
+def project(db, workspace, team, member):
+    project = Project.objects.create(
+        title="Project 1", team=team, workspace=workspace, member=member, description="Testing",
+    )
+    create_default_workflow(project)
+    return project
+
+
+@pytest.fixture
+def statuses(project):
+    """{'TODO': <status>, 'IN_PROGRESS': <status>, ...} ko'rinishida"""
+    return {s.category: s for s in project.workflow.statuses.all()}
+
+
+@pytest.fixture
+def task(db, project, member):
+    return Task.objects.create(
+        title="Task 1",
+        description="Testing",
+        project=project,
+        assignee=member,
+        reporter=member,
+        priority=Task.Priority.HIGH,
+        status=project.workflow.statuses.get(is_initial=True),
+    )
+
+
+@pytest.fixture
+def owner_client(api_client, user, member):
+    """Workspace OWNER roli bilan kirgan client."""
+    member.role = WorkspaceMember.Role.WORKSPACE_OWNER
+    member.save(update_fields=["role"])
+    api_client.force_authenticate(user=user)
+    return api_client
+
+
+@pytest.fixture
+def workspace_admin_client(api_client, user, member):
+    """Workspace ADMIN roli bilan kirgan client."""
+    member.role = WorkspaceMember.Role.ADMIN
+    member.save(update_fields=["role"])
+    api_client.force_authenticate(user=user)
+    return api_client

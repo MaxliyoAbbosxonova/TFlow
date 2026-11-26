@@ -10,7 +10,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from task.models import Task
+from task.models import Task, WorkflowStatus
 
 from root import settings
 
@@ -96,12 +96,12 @@ class ProjectStatisticsApiView(APIView):
     def _build_stats(self, project):
         now = timezone.now()
         tasks = Task.objects.filter(project=project)
-        overdue_q = Q(deadline__lt=now) & ~Q(status=Task.Workflow.DONE)
+        overdue_q = Q(deadline__lt=now) & ~Q(status__category=WorkflowStatus.Category.DONE)
 
         # 1-3: jami, completed, overdue
         totals = tasks.aggregate(
             total=Count('id'),
-            completed=Count('id', filter=Q(status=Task.Workflow.DONE)),
+            completed=Count('id', filter=Q(status=WorkflowStatus.Category.DONE)),
             overdue=Count('id', filter=overdue_q),
         )
 
@@ -116,9 +116,9 @@ class ProjectStatisticsApiView(APIView):
             tasks.values('assignee_id', 'assignee__user__email')
             .annotate(
                 total=Count('id'),
-                completed=Count('id', filter=Q(status=Task.Workflow.DONE)),
+                completed=Count('id', filter=Q(status=WorkflowStatus.Category.DONE)),
                 overdue=Count('id', filter=overdue_q),
-                avg_time=Avg(COMPLETION_TIME, filter=Q(status=Task.Workflow.DONE, completed_at__isnull=False)),
+                avg_time=Avg(COMPLETION_TIME, filter=Q(status=WorkflowStatus.Category.DONE, completed_at__isnull=False)),
             )
             .order_by('-completed')
         )
@@ -136,7 +136,7 @@ class ProjectStatisticsApiView(APIView):
             })
 
         # 7: o'rtacha completion time
-        avg_time = tasks.filter(status=Task.Workflow.DONE, completed_at__isnull=False).aggregate(
+        avg_time = tasks.filter(status=WorkflowStatus.Category.DONE, completed_at__isnull=False).aggregate(
             avg=Avg(COMPLETION_TIME)
         )['avg']
 

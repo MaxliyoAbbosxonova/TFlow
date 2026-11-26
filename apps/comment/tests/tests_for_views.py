@@ -135,11 +135,10 @@ def test_reply_creates_child_comment(auth_client, user, task, comment):
 
 
 def test_reply_to_comment_of_other_task_returns_400(
-        auth_client, comment, project, member
-):
+        auth_client, comment, project, member):
     """Parent boshqa taskdagi komment bo'lsa, reply rad etiladi."""
     other = Task.objects.create(
-        title="Other", project=project, assignee=member, reporter=member
+        title="Other", project=project, assignee=member, reporter=member,status=project.workflow.statuses.get(is_initial=True)
     )
     r = auth_client.post(
         reverse(URL_REPLY),

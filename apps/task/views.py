@@ -2,12 +2,12 @@ from django.db import transaction
 from django.db.models import Q
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema
+from rest_framework.exceptions import ValidationError
 from rest_framework.generics import (
     CreateAPIView,
     DestroyAPIView,
     ListAPIView,
-    RetrieveUpdateDestroyAPIView,
-)
+    RetrieveUpdateDestroyAPIView, RetrieveAPIView, )
 from rest_framework.pagination import LimitOffsetPagination
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAdminUser, IsAuthenticated
@@ -33,9 +33,9 @@ from shared.permissions import (
     IsTeamLeadOrManager,
     IsTeamLeadOrManagerForDeleteTask,
     LabelManagePermission,
-    TasksCRUDPermission,
+    TasksCRUDPermission, IsOwnerOrAdmin,
 )
-from task.models import Label, Task
+from task.models import Label, Task, WorkflowStatus, Workflow, WorkflowTransition
 from task.serializers import (
     AttachLabelSerilaizer,
     ChangeAssigneeSerializer,
@@ -45,7 +45,8 @@ from task.serializers import (
     DeleteTaskSerializer,
     LabelModelSerilalizer,
     TaskAdminModelSerializer,
-    TaskModelSerializer,
+    TaskModelSerializer, WorkflowStatusModelSerializer, WorkflowCreateSerializer,
+    WorkflowRetrieveModelSerializer, WorkflowStatusRetrieveSerializer, WorkflowTransitionsModelSerializer,
 )
 from workspace.models import WorkspaceMember
 
@@ -80,7 +81,7 @@ class TaskCreateApiView(CreateAPIView):
         serializer.is_valid(raise_exception=True)
         task = create_task(serializer.validated_data, request)
         return Response(data={'task': task.id,
-                              'titile': task.title,
+                              'title': task.title,
                               'reporter': task.reporter.id,
                               'assignee': task.assignee_id,
                               'project': task.project.title}, status=HTTP_201_CREATED)
@@ -150,8 +151,7 @@ class ChangeStatus(APIView):
     def patch(self, request, task_id):
         serializer = self.serializer_class(data=request.data)
         serializer.is_valid(raise_exception=True)
-        WorkspaceMember.objects.filter(user=request.user,)
-        change_status(task_id, serializer.validated_data['status'],user_id=request.user.id)
+        change_status(task_id, serializer.validated_data['status'], user_id=request.user)
         return Response({'detail': "Status o`zgartirildi."}, status=HTTP_200_OK)
 
 
@@ -184,7 +184,7 @@ class LabelListApiView(ListAPIView):
 
 
 @extend_schema(tags=['Label'])
-class LabelListCreateApiView(APIView):
+class LabelCreateApiView(APIView):
     serializer_class = LabelModelSerilalizer
     pagination_class = LimitOffsetPagination
     permission_classes = (IsAuthenticated,)
@@ -228,3 +228,72 @@ class AttachLabelToTask(APIView):
 
             return Response(data={'detail': 'Label biriktirildi',
                                   'label': LabelModelSerilalizer(task.label.all(), many=True).data}, status=HTTP_200_OK)
+
+
+@extend_schema(tags=['Workflow'])
+class WorkFlowCreateApiView(APIView):
+    """Workflow yaratish - 1ta projectga 2 ta workflow yaratib
+    bo'lmaydi . Ruxsat faqat owner hamda admin da bor"""
+    serializer_class = WorkflowCreateSerializer
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request):
+        serializer = self.serializer_class(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        workflow = serializer.save()
+
+        return Response({"message": "WorkFlow Created",
+                         "name": workflow.name,
+                         "project": workflow.project.title}, status=HTTP_201_CREATED)
+
+
+@extend_schema(tags=['Workflow'])
+class WorkFlowRetrieveApiView(RetrieveAPIView):
+    """workspace a'zolari uchun project ning
+    workflowini ko'rish (1 ta project)"""
+    serializer_class = WorkflowRetrieveModelSerializer
+    queryset = Workflow.objects.all()
+    permission_classes = (IsAuthenticated,)
+
+    def get_queryset(self):
+        return Workflow.objects.filter(
+            project__workspace__members__user=self.request.user
+        )
+
+
+@extend_schema(tags=['Workflow'])
+class WorkFlowStatusRetrieveApiView(RetrieveUpdateDestroyAPIView):
+    """WorkflowStatus ma'lumotlarini o'zgartiradi
+    admin va owner uchun """
+
+    serializer_class = WorkflowStatusRetrieveSerializer
+    queryset = WorkflowStatus.objects.all()
+    permission_classes = (IsAuthenticated,IsOwnerOrAdmin)
+
+    def perform_destroy(self, instance):
+        if Task.objects.filter(status=instance).exists():
+            raise ValidationError("Bu statusda tasklar bor, avval ularni boshqa statusga o'tkazing.")
+        instance.delete()
+
+
+@extend_schema(tags=['Workflow'])
+class WorkFlowStatusCreateApiView(APIView):
+    """ har bir workflow uchun statuslar yaratishda ishlatiladi admin va owner uchun"""
+    serializer_class = WorkflowStatusModelSerializer
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request):
+        serializer = self.serializer_class(data=request.data, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        status_obj=serializer.save()
+        return Response(self.serializer_class(status_obj).data, status=HTTP_201_CREATED)
+
+
+@extend_schema(tags=['Workflow'])
+class WorkFlowTransitionCreateApiView(CreateAPIView):
+    """Statuslar uchun Transition yaratish yani qaysi statusdan qaysiniga o'ta olamiz
+    Masalan Todo <-> InProgress ✅   Todo <-> Done ❌  """
+
+    serializer_class = WorkflowTransitionsModelSerializer
+    queryset = WorkflowTransition.objects.all()
+    permission_classes = (IsAuthenticated,)

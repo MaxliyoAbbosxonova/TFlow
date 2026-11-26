@@ -3,6 +3,7 @@ from audit_log.models import AuditLog
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 from services.audit import create_audit_log
+from task.models import Task, WorkflowStatus
 
 """Audit_log yaratilgan barcha joydagi funksiya turlari uchun testlar"""
 
@@ -104,7 +105,7 @@ def test_change_status_logs_actor_from_same_workspace(api_client, ready_task, ma
     manager_user, manager_member = manager
     api_client.force_authenticate(user=manager_user)
     r = api_client.patch(reverse("task-change-status", args=[ready_task.id]),
-                         {"status": "IN_PROGRESS"})
+                         {"status": ready_task.project.workflow.statuses.get(category="IN_PROGRESS").id })
     assert r.status_code == 200, r.data
     log = AuditLog.objects.get(object_id=ready_task.id, action="CHANGED STATUS")
     assert log.actor_id == manager_member.id

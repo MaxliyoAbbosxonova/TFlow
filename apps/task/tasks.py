@@ -39,7 +39,7 @@ def send_status_notification_task(task_id):
     subject = f'Task Status Changed'
     message = (
         f"Siz assignee qilingan {workspace.name} workspace'dagi {task.project.title} projectga tegishli  Task statusi o'zgartirildi.\n"
-        f"Status {task.status}")
+        f"Status {task.status.name}")
     send_notification(recipient=task.assignee.user,
                       notification_type=Notification.NotificationType.STATUS_CHANGED,
                       title=subject,

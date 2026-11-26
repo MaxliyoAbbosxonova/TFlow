@@ -1,12 +1,35 @@
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.fields import ChoiceField, DateTimeField, IntegerField, CharField
+from rest_framework.generics import get_object_or_404
 from rest_framework.relations import PrimaryKeyRelatedField
+from rest_framework.serializers import ListSerializer, ModelSerializer, Serializer
 
 from project.models import Project
-from rest_framework.exceptions import PermissionDenied, ValidationError
-from rest_framework.fields import ChoiceField, DateTimeField, IntegerField
-from rest_framework.serializers import ListSerializer, ModelSerializer, Serializer
 from shared.utils import RecursiveField
-from task.models import Label, Task,WorkflowStatus
+from task.models import Label, Task, WorkflowStatus, Workflow, WorkflowTransition
 from workspace.models import WorkspaceMember
+
+
+
+class WorkflowStatusModelSerializer(ModelSerializer):
+    class Meta:
+        model = WorkflowStatus
+        fields = '__all__'
+
+    def validate(self, validated_data):
+        w_id = validated_data['workflow']
+        request = self.context.get('request')
+        project = Project.objects.filter(id=w_id.project.id).first()
+        member = WorkspaceMember.objects.filter(workspace_id=project.workspace.id, user=request.user,
+                                                role__in=[WorkspaceMember.Role.WORKSPACE_OWNER,
+                                                          WorkspaceMember.Role.ADMIN])
+        if not member:
+            raise ValidationError("You dont have permissons to this action")
+        return validated_data
+
+    def create(self, validated_data):
+        workflow_status = WorkflowStatus.objects.create(**validated_data)
+        return workflow_status
 
 
 class TaskAdminModelSerializer(ModelSerializer):
@@ -19,13 +42,13 @@ class TaskAdminModelSerializer(ModelSerializer):
 
 class TaskModelSerializer(ModelSerializer):
     children = ListSerializer(child=RecursiveField(), source='get_children', read_only=True)
+    status=WorkflowStatusModelSerializer(read_only=True)
 
     class Meta:
         model = Task
         fields = ("id", "project", "title", 'description', "assignee", "deadline", "priority", "children",
-                  "parent", "file")
-        read_only_fields=('assignee','deadline','priority')
-
+                  "parent", "file",'status')
+        read_only_fields = ('assignee', 'deadline', 'priority')
 
 
     def validate(self, attrs):
@@ -62,6 +85,7 @@ class ChangeDeadLineSerializer(Serializer):
 
 class ChangeStatusSerializer(Serializer):
     status = PrimaryKeyRelatedField(queryset=WorkflowStatus.objects.all())
+
 
 class DeleteTaskSerializer(Serializer):
     pass
@@ -126,3 +150,76 @@ class AttachLabelSerilaizer(Serializer):
             raise ValidationError("Label taskga alla qachon biriktirilgan ")
 
         return validated_data
+
+
+class WorkflowCreateSerializer(Serializer):
+    project = IntegerField()
+    name = CharField(max_length=255)
+
+    def validate(self, validated_data):
+        project = Project.objects.filter(id=validated_data['project']).first()
+        if project is None:
+            raise ValidationError({"project": "Project topilmadi."})
+        workflow = Workflow.objects.filter(project=project.id).exists()
+        request = self.context.get("request")
+
+        if workflow:
+            raise ValidationError('Bu project o`z Workflow iga ega')
+        member=get_object_or_404(WorkspaceMember,user=request.user, workspace=project.workspace)
+        if not member.role in [WorkspaceMember.Role.WORKSPACE_OWNER, WorkspaceMember.Role.ADMIN]:
+            raise ValidationError("Siz ushbu project uchun workflow yarata olmaysiz")
+        return validated_data
+
+    def create(self, validated_data):
+        project = Project.objects.filter(id=validated_data.pop('project')).first()
+        workflow = Workflow.objects.create(project=project, **validated_data)
+
+        return workflow
+
+
+class WorkflowStatusRetrieveSerializer(ModelSerializer):
+    class Meta:
+        model = WorkflowStatus
+        fields = ('name', 'category', 'order', 'is_initial')
+
+
+class WorkflowModelSerializer(ModelSerializer):
+    class Meta:
+        model = Workflow
+        fields = '__all__'
+
+
+class WorkflowRetrieveModelSerializer(ModelSerializer):
+    statuses = WorkflowStatusModelSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Workflow
+        fields = ('name', 'project', 'statuses')
+
+
+class WorkflowTransitionsModelSerializer(ModelSerializer):
+    class Meta:
+        model = WorkflowTransition
+        fields = '__all__'
+
+    def validate(self,validated_data):
+        workflow=validated_data['workflow']
+        from_status=validated_data['from_status']
+        to_status=validated_data['to_status']
+
+        if from_status.workflow!=workflow or to_status.workflow!=workflow:
+            raise ValidationError('Statuslar Boshqa projectga tegishli ')
+        if from_status==to_status:
+            raise ValidationError('statuslar farqli bo`lishi zarur')
+
+        workflow = Workflow.objects.filter(id=workflow.id).first()
+        request = self.context.get("request")
+
+        member = WorkspaceMember.objects.filter(user=request.user, workspace=workflow.project.workspace).first()
+        if not member:
+            raise ValidationError("Siz bu workspace a'zosi emassiz.")
+        if not member.role in [WorkspaceMember.Role.WORKSPACE_OWNER, WorkspaceMember.Role.ADMIN]:
+                raise ValidationError("Siz ushbu project uchun workflow yarata olmaysiz")
+
+        return validated_data
+    

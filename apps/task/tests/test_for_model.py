@@ -2,7 +2,7 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db.models import RestrictedError
 from project.models import Project
-from task.models import Label, Task
+from task.models import Label, Task, WorkflowStatus
 from workspace.models import WorkspaceMember
 
 
@@ -43,7 +43,7 @@ def test_default_priority_is(task1):
 
 
 def test_default_status_is(task1):
-    assert task1.status == Task.Workflow.TODO
+    assert task1.status == task1.project.workflow.statuses.get(is_initial=True)
 
 
 def test_str_returns_title(task):
