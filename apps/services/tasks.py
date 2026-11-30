@@ -9,6 +9,7 @@ from services.audit import create_audit_log
 from services.workflow import validate_status, validate_subtask_done
 from task.models import Label, Task, WorkflowStatus
 from task.tasks import send_assignee_notification_task, send_status_notification_task
+from team.models import Team
 from workspace.models import WorkspaceMember
 
 
@@ -36,17 +37,16 @@ def format_member(member):
 def create_task(validated_data, request):
     member = WorkspaceMember.objects.filter(user=request.user, workspace=validated_data['project'].workspace)
     project = validated_data['project']
-    # def_status = WorkflowStatus.objects.filter(workflow=project.workflow.id, is_initial=True).first()
-    initial_status = project.workflow.statuses.get(is_initial=True)
 
     if not member.exists():
         raise ValidationError("You can't create task on other workspace project", code=status.HTTP_400_BAD_REQUEST)
 
-    task = Task.objects.create(reporter=member.first(), status=initial_status, **validated_data)
+    if not project.workspace.members.filter(user=request.user, role=WorkspaceMember.Role.MANAGER).exists() \
+            and (project.team is None or  project.team.team_lead != request.user):
+        raise ValidationError("You don't have permissions for this action")
 
-    if not (task.project.workspace.members.filter(user=request.user,
-                                                  role=WorkspaceMember.Role.MANAGER).exists() or task.project.team.team_lead == request.user):
-        raise ValidationError('You don`t have permissions for this action')
+    initial_status = project.workflow.statuses.get(is_initial=True)
+    task = Task.objects.create(reporter=member.first(), status=initial_status, **validated_data)
 
     create_audit_log(actor=task.reporter, action='CREATE',
                      model=task,
