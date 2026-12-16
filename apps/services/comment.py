@@ -28,7 +28,7 @@ def mentions(text):
 @transaction.atomic
 def create_comment(validated_data, request):
     comment = Comments.objects.create(author=request.user, **validated_data)
-    actor = WorkspaceMember.objects.filter(user=request.user).first()
+    actor = WorkspaceMember.objects.filter(user=request.user,workspace=comment.task.project.workspace).first()
     create_audit_log(actor=actor,
                      action="COMMENT TO TASK",
                      model=comment,
