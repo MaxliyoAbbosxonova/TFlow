@@ -120,7 +120,7 @@ DATABASES = {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": "seed_lab",
         "USER": "postgres",
-        "PASSWORD": "postgres",
+        "PASSWORD":  os.getenv('DB_PASSWORD', 'postgres'),
         "HOST": "db",
         "PORT": "5432",
     },
