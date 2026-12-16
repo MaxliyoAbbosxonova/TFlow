@@ -115,7 +115,15 @@ DATABASES = {
         'PASSWORD': os.getenv('DB_PASSWORD', 'postgres'),
         'HOST': os.getenv('DB_HOST', 'db'),
         'PORT': os.getenv('DB_PORT', '5432'),
-    }
+    },
+    "seed_lab": {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": "seed_lab",
+        "USER": "postgres",
+        "PASSWORD": "postgres",
+        "HOST": "db",
+        "PORT": "5432",
+    },
 }
 #
 # Password validation

@@ -10,6 +10,8 @@ from django.db.models import (
     PositiveBigIntegerField,
 )
 from django.db.models.fields import CharField
+from django.utils import timezone
+
 from workspace.models import WorkspaceMember
 
 # Create your models here.
@@ -31,7 +33,11 @@ class AuditLog(Model):
     old_value = JSONField(null=True, blank=True)
     new_value = JSONField(null=True, blank=True)
 
-    created_at = DateTimeField(auto_now_add=True)
+    created_at = DateTimeField(default=timezone.now)
 
     def __str__(self):
         return f'{self.content_type}'
+
+
+
+

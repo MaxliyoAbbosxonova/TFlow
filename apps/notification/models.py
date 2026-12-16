@@ -1,3 +1,5 @@
+from django.utils import timezone
+
 from comment.models import Comments
 from django.db.models import (
     CASCADE,
@@ -31,5 +33,5 @@ class Notification(Model):
     task = ForeignKey(Task, on_delete=CASCADE, null=True, blank=True, related_name="notifications")
     comment = ForeignKey(Comments, on_delete=CASCADE, null=True, blank=True, related_name="notifications")
     is_read = BooleanField(default=False)
-    created_at = DateTimeField(auto_now_add=True)
+    created_at = DateTimeField(default=timezone.now)
     read_at = DateTimeField(null=True, blank=True)

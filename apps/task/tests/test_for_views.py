@@ -534,4 +534,3 @@ def test_reporter_is_set_from_request_user(auth_client, project, member):
     assert r.status_code == 201, r.data
     assert Task.objects.get(title="R").reporter_id == member.id
 
-test_done_blocked_by_unfinished_subtask
